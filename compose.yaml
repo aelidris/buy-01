@@ -1,0 +1,148 @@
+name: buy01
+
+x-service: &service
+  restart: unless-stopped
+  environment: &java
+    BIND_ADDRESS: 0.0.0.0
+    TLS_DIR: /run/tls
+    TLS_PASSWORD: ${TLS_PASSWORD:?Run ./scripts/setup.sh first}
+    JWT_SECRET: ${JWT_SECRET:?Run ./scripts/setup.sh first}
+    DISCOVERY_URL: https://discovery:8761/eureka/
+  volumes:
+    - ./.local/tls/server.p12:/run/tls/server.p12:ro
+    - ./.local/tls/trust.p12:/run/tls/trust.p12:ro
+  networks: [services]
+
+services:
+  mongo:
+    image: mongo:8.0
+    command:
+      - --tlsMode
+      - requireTLS
+      - --tlsCertificateKeyFile
+      - /run/tls/mongo.pem
+      - --tlsCAFile
+      - /run/tls/ca.crt
+      - --tlsAllowConnectionsWithoutCertificates
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: buy01_root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_USER_PASSWORD: ${MONGO_USER_PASSWORD}
+      MONGO_PRODUCT_PASSWORD: ${MONGO_PRODUCT_PASSWORD}
+      MONGO_MEDIA_PASSWORD: ${MONGO_MEDIA_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+      - ./.local/tls/mongo.pem:/run/tls/mongo.pem:ro
+      - ./.local/tls/ca.crt:/run/tls/ca.crt:ro
+      - ./scripts/mongo-init.js:/docker-entrypoint-initdb.d/01-buy01.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--tls", "--tlsCAFile", "/run/tls/ca.crt", "--eval", "quit(db.adminCommand({ping: 1}).ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [services]
+
+  object-storage:
+    image: chrislusf/seaweedfs:4.54
+    command:
+      - mini
+      - -dir=/data
+      - -ip=object-storage
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=128
+      - -volume.max=8
+      - -s3.cert.file=/run/tls/server.crt
+      - -s3.key.file=/run/tls/server.key
+    environment:
+      AWS_ACCESS_KEY_ID: ${OBJECT_USER}
+      AWS_SECRET_ACCESS_KEY: ${OBJECT_PASSWORD}
+      S3_BUCKET: ${OBJECT_BUCKET}
+    volumes:
+      - object-data:/data
+      - ./.local/tls/server.crt:/run/tls/server.crt:ro
+      - ./.local/tls/server.key:/run/tls/server.key:ro
+    networks: [object-storage]
+
+  discovery:
+    <<: *service
+    build:
+      context: .
+      args: { SERVICE: discovery }
+    environment:
+      <<: *java
+      SERVICE_HOST: discovery
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'true >/dev/tcp/localhost/8761'"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  user-service:
+    <<: *service
+    build:
+      context: .
+      args: { SERVICE: user-service }
+    environment:
+      <<: *java
+      SERVICE_HOST: user-service
+      MONGO_URI: mongodb://buy01_user_service:${MONGO_USER_PASSWORD}@mongo:27017/buy01_users?tls=true
+    depends_on:
+      mongo: { condition: service_healthy }
+      discovery: { condition: service_healthy }
+
+  product-service:
+    <<: *service
+    build:
+      context: .
+      args: { SERVICE: product-service }
+    environment:
+      <<: *java
+      SERVICE_HOST: product-service
+      MONGO_URI: mongodb://buy01_product_service:${MONGO_PRODUCT_PASSWORD}@mongo:27017/buy01_products?tls=true
+    depends_on:
+      mongo: { condition: service_healthy }
+      discovery: { condition: service_healthy }
+
+  media-service:
+    <<: *service
+    build:
+      context: .
+      args: { SERVICE: media-service }
+    environment:
+      <<: *java
+      SERVICE_HOST: media-service
+      MONGO_URI: mongodb://buy01_media_service:${MONGO_MEDIA_PASSWORD}@mongo:27017/buy01_media?tls=true
+      OBJECT_URL: https://object-storage:8333
+      OBJECT_USER: ${OBJECT_USER}
+      OBJECT_PASSWORD: ${OBJECT_PASSWORD}
+      OBJECT_BUCKET: ${OBJECT_BUCKET}
+    depends_on:
+      mongo: { condition: service_healthy }
+      discovery: { condition: service_healthy }
+      object-storage: { condition: service_started }
+    networks: [services, object-storage]
+
+  gateway:
+    <<: *service
+    build:
+      context: .
+      args: { SERVICE: gateway }
+    environment:
+      <<: *java
+      SERVICE_HOST: gateway
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://localhost:8443}
+    depends_on:
+      user-service: { condition: service_started }
+      product-service: { condition: service_started }
+      media-service: { condition: service_started }
+    ports:
+      - "127.0.0.1:8443:8443"
+
+networks:
+  services:
+  object-storage:
+    internal: true
+
+volumes:
+  mongo-data:
+  object-data:

@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: discovery
+server:
+  port: ${PORT:8761}
+  address: ${BIND_ADDRESS:127.0.0.1}
+  ssl:
+    enabled: true
+    key-store: file:${TLS_DIR}/server.p12
+    key-store-password: ${TLS_PASSWORD}
+    key-store-type: PKCS12
+  error:
+    include-message: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+eureka:
+  client:
+    register-with-eureka: false
+    fetch-registry: false
+    service-url:
+      defaultZone: ${DISCOVERY_URL:https://localhost:8761/eureka/}
+  instance:
+    hostname: ${SERVICE_HOST:localhost}
+    secure-port-enabled: true
+    secure-port: ${server.port}
+    non-secure-port-enabled: false

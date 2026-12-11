@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: product-service
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://localhost:27017/buy01_products?tls=true}
+      auto-index-creation: true
+server:
+  port: ${PORT:8442}
+  address: ${BIND_ADDRESS:127.0.0.1}
+  ssl:
+    enabled: true
+    key-store: file:${TLS_DIR}/server.p12
+    key-store-password: ${TLS_PASSWORD}
+    key-store-type: PKCS12
+  error:
+    include-message: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+eureka:
+  client:
+    service-url:
+      defaultZone: ${DISCOVERY_URL:https://localhost:8761/eureka/}
+    registry-fetch-interval-seconds: 5
+  instance:
+    hostname: ${SERVICE_HOST:localhost}
+    instance-id: ${spring.application.name}:${eureka.instance.hostname}:${server.port}
+    secure-port-enabled: true
+    secure-port: ${server.port}
+    non-secure-port-enabled: false
+    status-page-url: https://${eureka.instance.hostname}:${server.port}/actuator/health
+    health-check-url: https://${eureka.instance.hostname}:${server.port}/actuator/health
+    home-page-url: https://${eureka.instance.hostname}:${server.port}/
+    lease-renewal-interval-in-seconds: 5

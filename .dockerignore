@@ -1,0 +1,10 @@
+.git
+.agents
+.codex
+.aws
+.local
+.runtime
+**/node_modules
+**/.angular
+**/dist
+**/target
